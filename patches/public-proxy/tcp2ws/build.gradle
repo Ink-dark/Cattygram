@@ -1,0 +1,19 @@
+// tcp2ws — local SOCKS5 -> WebSocket/CDN tunnel (vendored from qwq233/Nullgram).
+// Self-contained Groovy build script (upstream Telegram has no Gradle version
+// catalog, so versions are pinned explicitly here).
+apply plugin: 'java-library'
+
+repositories {
+    mavenCentral()
+    google()
+}
+
+dependencies {
+    api 'com.neovisionaries:nv-websocket-client:2.14'
+    compileOnly 'org.jetbrains:annotations:24.1.0'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}

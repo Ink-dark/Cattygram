@@ -147,12 +147,14 @@ edit(PLA, [
      "replace"),
 ])
 
-# ---- build.gradle: BuildConfig fields + tcp2ws dep + jitpack --------------
+# ---- build.gradle: BuildConfig fields + tcp2ws dep -------------------------
+# Values come from Gradle properties (local.properties / -P / env-derived),
+# with safe fallbacks so a missing secret never breaks configuration.
 edit(GRADLE, [
     ("    defaultConfig {\n        minSdk 23",
      "    defaultConfig {\n"
-     "        buildConfigField \"String\", \"CATTYGRAM_PROXY_HOST\", '\"' + getProps(\"CATTYGRAM_PROXY_HOST\") + '\"'\n"
-     "        buildConfigField \"String\", \"CATTYGRAM_PROXY_CONN_HASH\", '\"' + getProps(\"CATTYGRAM_PROXY_CONN_HASH\") + '\"'\n"
+     "        buildConfigField \"String\", \"CATTYGRAM_PROXY_HOST\", '\"' + (project.findProperty(\"CATTYGRAM_PROXY_HOST\") ?: \"proxy.cattygram.example\") + '\"'\n"
+     "        buildConfigField \"String\", \"CATTYGRAM_PROXY_CONN_HASH\", '\"' + (project.findProperty(\"CATTYGRAM_PROXY_CONN_HASH\") ?: \"cattygram\") + '\"'\n"
      "        buildConfigField \"boolean\", \"CATTYGRAM_PROXY_TLS\", \"true\"\n"
      "        minSdk 23",
      "replace"),
@@ -163,8 +165,6 @@ edit(GRADLE, [
 edit(SETTINGS, [
     ("include ':TMessagesProj_Modules:jlatexmath'",
      "include ':TMessagesProj_Modules:tcp2ws'\ninclude ':TMessagesProj_Modules:jlatexmath'", "replace"),
-    ("        mavenCentral()",
-     "        mavenCentral()\n        maven { url 'https://jitpack.io' }", "after"),
 ])
 
 print("==> Integration complete")
