@@ -1,0 +1,16 @@
+# Local build output (cloned upstream tree)
+build/
+local.properties
+*.apk
+*.aab
+
+# Credentials — never commit
+google-services.json
+*.keystore
+*.jks
+service_account_credentials.json
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store

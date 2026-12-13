@@ -1,0 +1,110 @@
+name: Build & Release (arm64-v8a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v13.4.6-cattygram)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cattygram-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
+  CCACHE_NOHASHDIR: "true"
+  CCACHE_MAXSIZE: "5G"
+  CCACHE_HARDLINK: "true"
+  UPSTREAM_COMMIT: 4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7
+
+jobs:
+  build:
+    name: Build arm64-v8a APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout rewrite repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: cattygram-ccache
+          max-size: 5G
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Fetch latest upstream commit + rewrite + port proxy
+        run: |
+          # rewrite.sh clones the pinned upstream commit, rebrands to Cattygram,
+          # copies the ported proxy sources, and runs integrate_proxy.py.
+          bash scripts/rewrite.sh build/telegram
+
+          # Inject API credentials and proxy host from secrets (never committed).
+          TG="build/telegram/TMessagesProj"
+          {
+            echo "TELEGRAM_API_ID=${{ secrets.TELEGRAM_API_ID }}"
+            echo "TELEGRAM_API_HASH=${{ secrets.TELEGRAM_API_HASH }}"
+            echo "CATTYGRAM_PROXY_HOST=${{ secrets.CATTYGRAM_WS_HOST || 'proxy.cattygram.example' }}"
+            echo "CATTYGRAM_PROXY_CONN_HASH=${{ secrets.CATTYGRAM_WS_CONN_HASH || 'cattygram' }}"
+          } >> "$TG/gradle.properties"
+
+          # Signing + FCM (same secret contract as Nullgram CI).
+          echo "RELEASE_KEY_PASSWORD=${{ secrets.RELEASE_KEY_PASSWORD }}" >> build/telegram/local.properties
+          echo "RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}" >> build/telegram/local.properties
+          echo "RELEASE_STORE_PASSWORD=${{ secrets.RELEASE_STORE_PASSWORD }}" >> build/telegram/local.properties
+          mkdir -p "$TG/config"
+          echo "${{ secrets.KEYSTORE }}" | base64 -d > "$TG/config/release.keystore"
+          [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ] && \
+            echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > "$TG/google-services.json" || true
+
+      - name: Build arm64-v8a release APK
+        working-directory: build/telegram
+        run: |
+          ./gradlew :TMessagesProj:assembleRelease --no-daemon --build-cache
+          APK=$(find TMessagesProj/build/outputs/apk -name '*arm64*.apk' | head -n1)
+          if [ -z "$APK" ]; then
+            echo "::error::No arm64-v8a APK produced"; exit 1
+          fi
+          echo "APK_PATH=$PWD/$APK" >> "$GITHUB_ENV"
+          echo "APK_NAME=Cattygram-$(basename "$APK")" >> "$GITHUB_ENV"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cattygram-arm64-v8a
+          path: ${{ env.APK_PATH }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          cp "$APK_PATH" "$APK_NAME"
+          gh release create "$TAG" "$APK_NAME" \
+            --title "Cattygram $TAG" \
+            --notes "Automated arm64-v8a build from upstream Telegram $UPSTREAM_COMMIT with built-in public proxy." \
+            --generate-notes 2>/dev/null || \
+          gh release upload "$TAG" "$APK_NAME" --clobber
